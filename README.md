@@ -13,6 +13,7 @@ FreshTrack is a small MERN app for keeping track of the food (and medicine) you 
 - **Four views:** everything in stock, "use soon" (expires within 3 days), expired, and history (used or tossed).
 - **One-tap actions:** "Used it" and "Tossed" move an item into history. Both can be undone from the toast, and history items can be put back.
 - **Search and filter** by name and category. Search is debounced and ignores stale responses.
+- **Paging** with Previous and Next buttons, 20 items a page. Changing tab, search or category goes back to page 1.
 - **Summary stats:** items in stock, items to use soon, items past their date, and waste rate (share of finished items that were thrown away). Computed in MongoDB with one aggregation.
 - **Validation on both sides.** The form checks input before sending, and the API validates every body, query string and URL parameter with zod. Server errors come back per field and are shown next to the right input.
 - **Clear error handling.** Expired sessions send you back to the login page with a note. A down API or network failure shows a plain message instead of a raw status code.
@@ -186,7 +187,7 @@ npm test --prefix server
 npm test --prefix client
 ```
 
-**API tests (41)** run against a real MongoDB started in memory, so queries, indexes and the aggregation pipeline are tested for real rather than mocked. They cover:
+**API tests (42)** run against a real MongoDB started in memory, so queries, indexes and the aggregation pipeline are tested for real rather than mocked. They cover:
 
 - registration, hashing, duplicate emails (including different letter case), unknown fields, login with wrong password vs unknown email giving the same answer, missing, malformed and expired tokens, tokens for deleted accounts
 - creating items with defaults and checking what was written to MongoDB, rejecting impossible dates like `2027-02-31`, zero quantities, unknown categories, malformed JSON
@@ -194,6 +195,7 @@ npm test --prefix client
 - updates, `closedAt` being set and cleared, empty and unknown-field updates, delete
 - one user never seeing, editing or deleting another user's items, and their items never leaking into another user's stats
 - the stats numbers on a known data set, and the empty case
+- the login rate limit returning 429 after 20 attempts
 
 **Client tests (17)** cover the date helpers (including month and DST boundaries), the item form (client validation, cleaned values, server field errors, network errors) and the API client (token header, query building, error mapping, 401 handling, 204 responses).
 
@@ -225,40 +227,49 @@ npm test --prefix client
 - No reminders by email or push. Expiring items only show up when you open the app.
 - One account per person. There is no shared household list yet.
 - Search uses a case-insensitive regex on the name. That's fine for a household's worth of items but would need a text index for large lists.
-- The UI loads up to 100 items per view. The API supports paging, but there are no paging controls in the UI.
 - The login rate limit is kept in memory, so it resets on restart and isn't shared between multiple server instances.
 - Deleting an item asks for confirmation but can't be undone (marking used or tossed can).
 - Demo mode needs a one-time ~600 MB download and keeps nothing after you stop it.
+- The Code0 review of the item form (see below) found a few issues I haven't fixed yet, mainly that a slow save in the edit dialog can close a different item's dialog, and that focus doesn't move to the first invalid field after a failed submit.
 
 ## AI development experience: Code0
 
-<!--
-  Fill this section in yourself after using the Code0 VS Code extension.
-  Describe what you actually did. Keep 3 to 5 entries and delete this comment.
--->
+I used the [Code0 (CodeZero) VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) for four tasks: understanding the code, adding a feature, writing a test and reviewing a component. I worked in its Chat tab in Normal mode, so it showed me every edit as a diff and waited for me to allow it. I checked everything it did myself by reading the code, running the tests and trying the app in the browser.
 
-I used the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) during development. _Write two or three sentences on how you used it overall: which parts of the app, what kind of prompts, and where you chose not to rely on it._
+Setup took a couple of tries. I first picked Copilot as the AI provider, but Code0 said the GitHub Copilot CLI wasn't installed on my machine, so I switched to a free OpenRouter model. I also let it share the project's index (names and structure, not the source) with my Code0 workspace so its agent could search the repo. The free OpenRouter plan has a daily request limit, and I went over it during these tasks, which slowed things down.
 
 ### Tasks where I used Code0
 
-**1. _Task title_**
-- **What I asked Code0:** _..._
-- **How it helped:** _..._
-- **What I checked myself:** _..._
-- **Outcome:** _..._
+**1. Understanding how an update request works**
+- **What I asked:** to explain step by step what happens on `PATCH /api/items/:id`, from the route through each middleware to the controller, and what happens for someone else's item or an empty body.
+- **How it helped:** it gave a clear step-by-step table with file and line numbers: `requireAuth` first, then zod validation of the id and body, then `findOwnedItem`, then save. It answered both questions correctly: another user's item gives 404 "Item not found", and an empty body gives 400 "Send at least one field to update".
+- **What I checked myself:** I opened `item.routes.js`, `findOwnedItem` in `item.controller.js` and `errorHandler.js` and compared. The line numbers matched. It missed that the 404 JSON is actually sent by the central error handler (it just said Express treats it as a 404), and it didn't mention that the strict schema rejects unknown fields like `owner`.
+- **Outcome:** no code change. It helped me understand the request flow and the ownership check better.
 
-**2. _Task title_**
-- **What I asked Code0:** _..._
-- **How it helped:** _..._
-- **What I checked myself:** _..._
-- **Outcome:** _..._
+**2. Adding paging to the item list**
+- **What I asked:** to add Previous and Next buttons with "Page X of Y" under the item list, 20 items a page, going back to page 1 when the tab, search or category changes.
+- **How it helped:** it changed only the three files that needed it (`usePantry.js`, `DashboardPage.jsx`, `index.css`), reused the existing button styles and made the page label `aria-live` for screen readers. It said the client tests and the build passed.
+- **What I checked myself:** I read the diffs before allowing them, ran the tests, then ran the app with `npm run demo` and moved between pages in the browser. Paging worked. I also noticed it left a fallback calculation for the page count that never runs, because the hook always returns `pages`.
+- **Outcome:** kept.
 
-**3. _Task title_**
-- **What I asked Code0:** _..._
-- **How it helped:** _..._
-- **What I checked myself:** _..._
-- **Outcome:** _..._
+**3. Writing a test for the login rate limit**
+- **What I asked:** for a test that `POST /api/auth/login` returns 429 after more than 20 attempts in 15 minutes.
+- **How it helped:** the catch was that the limiter is switched off during tests. Code0's fix was to turn the limiter into a `createAuthLimiter()` function with the same limits and the same default skip, so the rest of the suite still runs freely. The new test builds a small app with skipping turned off and checks that attempt 21 gets a 429.
+- **What I checked myself:** I read the diff before allowing it and made sure the real limits (20 attempts per 15 minutes) hadn't changed. The API suite went from 41 to 42 tests, all passing, and I ran the auth tests several times in a row to look for flakiness. One weak spot: the test fires all 21 requests at once and assumes the last one is the blocked one. That passes every time here, but counting "20 allowed, 1 blocked" would be safer.
+- **Outcome:** kept.
+
+**4. Reviewing the item form**
+- **What I asked:** to review `ItemForm.jsx` for simplifications, bugs and accessibility problems, and to explain before changing anything.
+- **How it helped:** it stayed read-only as asked. It read the form with its related files (the `Field` helper, `validateItem.js`, the date helpers, the CSS, the tests and the edit modal) and had its PR Reviewer agent check it separately, then gave one combined list. The main findings:
+  - A slow save in the edit dialog can close a different item's dialog, because `handleEdit` clears `editing` after the request finishes no matter which item is open now.
+  - While adding an item, text typed during the save gets wiped when the form resets.
+  - After a failed submit, focus doesn't move to the first invalid field, and field errors aren't announced to screen readers.
+  - Required fields aren't marked, the Notes hint isn't linked to its field with `aria-describedby`, and the quick-date buttons sit in a `div` whose `aria-label` has no effect without a role.
+  - The client checks are looser than the server's (no quantity cap, no real-date check), and "1 month" is really 30 days.
+  - The tests only cover adding, not editing, Cancel or the quick dates.
+- **What I checked myself:** Code0 said its findings came from reading the code, not from running the app. I haven't reproduced them in the browser yet. Before fixing any of them, I'd confirm each one in the code and add a test for it.
+- **Outcome:** no changes yet. I'm keeping the list as follow-up work, with the edit-dialog bug and the focus handling first.
 
 ### What I'd do differently
 
-_A few lines on where Code0 was most useful, where it got things wrong, and how you caught that._
+Code0 was most useful for finding my way around the code, for the rate-limit test, where I had to deal with the limiter being off in tests, and for the form review, which found real issues I hadn't noticed. It wasn't perfect: it left out the error handler in its explanation, and the paging and test code both needed a careful read rather than just clicking Allow. Next time I'd set up the AI provider before starting, and plan my requests around the free daily limit.

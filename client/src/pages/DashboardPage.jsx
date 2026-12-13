@@ -34,9 +34,31 @@ export function DashboardPage() {
   const [category, setCategory] = useState('');
   const [editing, setEditing] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [page, setPage] = useState(1);
   const debouncedSearch = useDebouncedValue(search.trim());
 
-  const { items, stats, loading, error, reload } = usePantry({ tab, search: debouncedSearch, category });
+  const { items, total, pages, stats, loading, error, reload } = usePantry({
+    tab,
+    search: debouncedSearch,
+    category,
+    page,
+  });
+
+  const totalPages = pages ?? Math.max(1, Math.ceil(total / 20));
+
+  // Changing tab, search, or category always goes back to page 1.
+  const handleTab = (value) => {
+    setTab(value);
+    setPage(1);
+  };
+  const handleSearch = (value) => {
+    setSearch(value);
+    setPage(1);
+  };
+  const handleCategory = (value) => {
+    setCategory(value);
+    setPage(1);
+  };
 
   // Runs a change against one item, then refreshes the list and the stats.
   async function mutate(id, action, successMessage, undo) {
@@ -122,11 +144,11 @@ export function DashboardPage() {
           <section className="panel panel--list" aria-label="Your items">
             <Filters
               tab={tab}
-              onTab={setTab}
+              onTab={handleTab}
               search={search}
-              onSearch={setSearch}
+              onSearch={handleSearch}
               category={category}
-              onCategory={setCategory}
+              onCategory={handleCategory}
               counts={counts}
             />
 
@@ -156,6 +178,30 @@ export function DashboardPage() {
                   />
                 ))}
               </ul>
+            )}
+
+            {items.length > 0 && (
+              <div className="page-nav">
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1 || loading}
+                >
+                  Previous
+                </button>
+                <span className="page-count" aria-live="polite">
+                  Page {page} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages || loading}
+                >
+                  Next
+                </button>
+              </div>
             )}
           </section>
         </div>

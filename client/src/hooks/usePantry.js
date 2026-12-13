@@ -16,9 +16,10 @@ const TAB_QUERIES = {
  * reload function for after mutations. Older responses are ignored if a newer request
  * has started, so fast typing in the search box can't show stale results.
  */
-export function usePantry({ tab, search, category }) {
+export function usePantry({ tab, search, category, page = 1 }) {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
+  const [pages, setPages] = useState(1);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -30,12 +31,13 @@ export function usePantry({ tab, search, category }) {
     setLoading(true);
     try {
       const [list, summary] = await Promise.all([
-        itemsApi.list({ ...TAB_QUERIES[tab], q: search, category, today, days: SOON_DAYS, limit: 100 }),
+        itemsApi.list({ ...TAB_QUERIES[tab], q: search, category, today, days: SOON_DAYS, limit: 20, page }),
         itemsApi.stats({ today, days: SOON_DAYS }),
       ]);
       if (id !== requestId.current) return;
       setItems(list.items);
       setTotal(list.total);
+      setPages(list.pages ?? 1);
       setStats(summary.stats);
       setError(null);
     } catch (err) {
@@ -43,11 +45,11 @@ export function usePantry({ tab, search, category }) {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [tab, search, category]);
+  }, [tab, search, category, page]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  return { items, total, stats, loading, error, reload: load };
+  return { items, total, pages, stats, loading, error, reload: load };
 }

@@ -9,14 +9,18 @@ import { loginSchema, registerSchema } from '../validators/auth.validators.js';
 const router = Router();
 
 // Slows down password guessing. Disabled in tests so the suite can log in freely.
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  skip: () => env.isTest,
-  message: { error: { message: 'Too many attempts, please try again in a few minutes' } },
-});
+export function createAuthLimiter({ skip = () => env.isTest } = {}) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skip,
+    message: { error: { message: 'Too many attempts, please try again in a few minutes' } },
+  });
+}
+
+const authLimiter = createAuthLimiter();
 
 router.post('/register', authLimiter, validate({ body: registerSchema }), register);
 router.post('/login', authLimiter, validate({ body: loginSchema }), login);

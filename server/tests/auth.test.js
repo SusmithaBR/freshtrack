@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import express from 'express';
 import { app, createUser } from './helpers.js';
 import { User } from '../src/models/User.js';
+import { createAuthLimiter } from '../src/routes/auth.routes.js';
+import { login } from '../src/controllers/auth.controller.js';
+import { validate } from '../src/middleware/validate.js';
+import { loginSchema } from '../src/validators/auth.validators.js';
 
 describe('POST /api/auth/register', () => {
   it('creates a user, hashes the password and returns a token', async () => {
@@ -71,6 +76,37 @@ describe('POST /api/auth/login', () => {
     expect(wrongPassword.status).toBe(401);
     expect(unknownEmail.status).toBe(401);
     expect(wrongPassword.body.error.message).toBe(unknownEmail.body.error.message);
+  });
+});
+
+describe('POST /api/auth/login rate limiting', () => {
+  it('returns 429 after more than 20 attempts within 15 minutes', async () => {
+    await createUser({ email: 'ratelimit@example.com', password: 'correct-horse' });
+
+    // The app's own limiter is skipped in tests (see auth.routes.js), so mount a
+    // one-off app with the same limiter factory but skipping disabled.
+    const limitedApp = express();
+    limitedApp.use(express.json());
+    limitedApp.post(
+      '/api/auth/login',
+      createAuthLimiter({ skip: () => false }),
+      validate({ body: loginSchema }),
+      login,
+    );
+
+    const attempts = [];
+    for (let i = 0; i < 21; i += 1) {
+      attempts.push(
+        request(limitedApp)
+          .post('/api/auth/login')
+          .send({ email: 'ratelimit@example.com', password: 'correct-horse' }),
+      );
+    }
+    const results = await Promise.all(attempts);
+
+    expect(results.slice(0, 20).every((res) => res.status === 200)).toBe(true);
+    expect(results[20].status).toBe(429);
+    expect(results[20].body.error.message).toMatch(/Too many attempts/);
   });
 });
 
