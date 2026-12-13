@@ -212,7 +212,7 @@ npm test --prefix client
 
 ## Screenshots
 
-**Demo video (1 min 40 s):** [docs/demo.mp4](docs/demo.mp4). It shows logging in, adding an item, marking items used and tossed, the tabs and paging. If it doesn't play in the browser, use the download button on that page.
+**Demo video (1 min 40 s):** [docs/demo.mp4](docs/demo.mp4). It shows logging in, adding an item, marking items used and tossed, the tabs and paging. GitHub doesn't play videos on that page, so click "View raw" to download and watch it.
 
 | Login | Dashboard |
 | --- | --- |
