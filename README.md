@@ -212,6 +212,8 @@ npm test --prefix client
 
 ## Screenshots
 
+**Demo video (1 min 40 s):** [docs/demo.mp4](docs/demo.mp4). It shows logging in, adding an item, marking items used and tossed, the tabs and paging. If it doesn't play in the browser, use the download button on that page.
+
 | Login | Dashboard |
 | --- | --- |
 | ![Login](docs/screenshots/01-login.png) | ![Dashboard](docs/screenshots/02-dashboard.png) |
